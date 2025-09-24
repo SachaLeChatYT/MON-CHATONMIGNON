@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Jeu du chaton mignon</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3e8ff;
+            overflow: hidden;
+            touch-action: none;
+        }
+        .screen-container {
+            background-color: #ffffff;
+            border-radius: 1.5rem;
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.1);
+            transition: opacity 0.5s ease-in-out;
+            border: 2px solid #ddd;
+        }
+        .button {
+            border-radius: 9999px;
+            font-weight: 600;
+            padding: 12px 24px;
+            transition: transform 0.2s, background-color 0.2s, box-shadow 0.2s;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        .button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 8px -1px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .loading-bar {
+            width: 100%;
+            height: 20px;
+            background-color: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            background-color: #6d28d9;
+            transition: width 0.3s ease;
+        }
+        .loading-spinner {
+            border-width: 4px;
+            border-style: solid;
+            border-color: #cbd5e0 #cbd5e0 #cbd5e0 transparent;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        #threeCanvas {
+            background-color: #aed581;
+            border-radius: 1rem;
+            width: 100%;
+            height: 100%;
+        }
+        .game-controls {
+            position: absolute;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 1rem;
+        }
+        .game-controls .button {
+            padding: 0.75rem 1.5rem;
+        }
+        .message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            z-index: 100;
+            text-align: center;
+        }
+        .joystick {
+            width: 80px;
+            height: 80px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 50%;
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .joystick-ball {
+            width: 40px;
+            height: 40px;
+            background: rgba(255,255,255,0.7);
+            border-radius: 50%;
+            touch-action: none;
+        }
+        .home-button-3d {
+            position: absolute;
+            top: 2rem;
+            right: 2rem;
+            z-index: 100;
+        }
+        .camera-controls {
+            position: absolute;
+            top: 2rem;
+            left: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            z-index: 100;
+        }
+        .action-buttons {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <!-- Écran de démarrage -->
+    <div id="splash-screen" class="flex flex-col items-center justify-center min-h-screen w-full max-w-md p-8 text-center bg-f3e8ff absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+        <h1 class="text-4xl font-extrabold text-pink-600 mb-4">Studio Le Chat 🐈</h1>
+    </div>
+
+    <!-- Écran de chargement initial (initialement caché) -->
+    <div id="initial-loading-screen" class="hidden flex-col items-center justify-center min-h-screen w-full max-w-md p-8 text-center bg-f3e8ff absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+        <h1 class="text-3xl font-bold text-gray-700 mb-4">Chargement...</h1>
+        <p class="text-gray-600 mb-2">Génération du chaton et du parc en 3D...</p>
+        <div class="loading-bar">
+            <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+        </div>
+        <p id="progress-text" class="text-gray-600 mt-2">0%</p>
+        <img id="ai-cat-image" class="hidden" alt="A cute cartoon kitten">
+    </div>
+
+    <!-- Écran principal du jeu (initialement caché) -->
+    <div id="main-screen" class="hidden screen-container w-full max-w-sm p-8 text-center opacity-0 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+        <h1 class="text-4xl font-extrabold text-pink-600 mb-4">Mon chaton mignon</h1>
+        <p class="text-gray-600 mb-6">Prêt à jouer avec Minou ?</p>
+        <img id="cat-image" alt="A cute cartoon kitten" class="mx-auto my-6 rounded-full shadow-lg w-[200px] h-[200px]">
+        <button id="go-out-button" class="button bg-pink-500 text-white w-full">
+            Sortir dehors 🐾
+        </button>
+        <button id="stats-button" class="button bg-purple-500 text-white w-full mt-4">
+            Statistiques 📊
+        </button>
+        <button id="credits-button" class="button bg-gray-500 text-white w-full mt-4">
+            Crédits 💡
+        </button>
+    </div>
+
+    <!-- Écran de transition avec spinner -->
+    <div id="loading-screen" class="hidden screen-container w-full max-w-sm p-8 text-center opacity-0 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+        <div class="flex flex-col items-center justify-center">
+            <div class="loading-spinner w-16 h-16 mb-4"></div>
+            <p class="text-gray-600 font-medium">Minou se prépare...</p>
+        </div>
+    </div>
+
+    <!-- Écran du Parc 3D -->
+    <div id="park-screen" class="hidden w-full h-full flex flex-col justify-center items-center opacity-0 absolute top-0 left-0">
+        <canvas id="threeCanvas" class="w-full h-full"></canvas>
+        <button id="home-button-3d" class="button bg-red-500 text-white home-button-3d">
+            Maison 🏡
+        </button>
+        <div class="camera-controls">
+            <button id="zoom-in-button" class="button bg-purple-500 text-white w-12 h-12">+</button>
+            <button id="zoom-out-button" class="button bg-purple-500 text-white w-12 h-12">-</button>
+            <button id="reset-camera-button" class="button bg-purple-500 text-white px-3 py-1">Reset Cam</button>
+        </div>
+        <div class="joystick">
+            <div id="joystick-ball" class="joystick-ball"></div>
+        </div>
+        <div class="action-buttons">
+            <button id="stop-trampoline-button" class="button bg-blue-500 text-white hidden">Arrêter le trampoline</button>
+            <button id="stop-swing-button" class="button bg-blue-500 text-white hidden">Arrêter la balançoire</button>
+        </div>
+        <div id="message-box" class="hidden message-box"></div>
+    </div>
+
+    <!-- Écran des statistiques -->
+    <div id="stats-screen" class="hidden screen-container w-full max-w-sm p-8 text-center opacity-0 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+        <h1 class="text-3xl font-bold text-purple-600 mb-6">Statistiques de Minou</h1>
+        <ul id="stats-list" class="text-gray-700 text-left"></ul>
+        <button id="stats-return-button" class="button bg-red-500 text-white w-full mt-6">
+            Retour 🏡
+        </button>
+    </div>
+
+    <!-- Écran des crédits -->
+    <div id="credits-screen" class="hidden screen-container w-full max-w-sm p-8 text-center opacity-0 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+        <h1 class="text-3xl font-bold text-gray-600 mb-6">Crédits</h1>
+        <div class="text-gray-700 text-left space-y-4">
+            <div>
+                <h2 class="font-bold text-lg">Script</h2>
+                <p>SachaLeChatYTBE</p>
+            </div>
+            <div>
+                <h2 class="font-bold text-lg">Codage</h2>
+                <p>Gemini</p>
+            </div>
+        </div>
+        <button id="credits-return-button" class="button bg-red-500 text-white w-full mt-6">
+            Retour 🏡
+        </button>
+    </div>
+
+    <script>
+        const splashScreen = document.getElementById('splash-screen');
+        const initialLoadingScreen = document.getElementById('initial-loading-screen');
+        const progressFill = document.getElementById('progress-fill');
+        const progressText = document.getElementById('progress-text');
+        const catImage = document.getElementById('cat-image');
+
+        const mainScreen = document.getElementById('main-screen');
+        const loadingScreen = document.getElementById('loading-screen');
+        const parkScreen = document.getElementById('park-screen');
+        const statsScreen = document.getElementById('stats-screen');
+        const creditsScreen = document.getElementById('credits-screen');
+        const threeCanvas = document.getElementById('threeCanvas');
+        const messageBox = document.getElementById('message-box');
+        const joystick = document.querySelector('.joystick');
+        const joystickBall = document.getElementById('joystick-ball');
+
+        const goOutButton = document.getElementById('go-out-button');
+        const homeButton3d = document.getElementById('home-button-3d');
+        const statsButton = document.getElementById('stats-button');
+        const statsReturnButton = document.getElementById('stats-return-button');
+        const creditsButton = document.getElementById('credits-button');
+        const creditsReturnButton = document.getElementById('credits-return-button');
+
+        const stopTrampolineButton = document.getElementById('stop-trampoline-button');
+        const stopSwingButton = document.getElementById('stop-swing-button');
+        const zoomInButton = document.getElementById('zoom-in-button');
+        const zoomOutButton = document.getElementById('zoom-out-button');
+        const resetCameraButton = document.getElementById('reset-camera-button');
+
+        let stats = { interactions: 0, sauts: 0, tempsJeu: 0 };
+        let lastTimestamp = 0;
+        let playTimer = 0;
+
+        // THREE.js variables
+        let scene, camera, renderer, playerGroup;
+        let player, playerSpeed = 0.5;
+        let collectibles = [];
+        let isRotating = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let joystickVector = new THREE.Vector2();
+        
+        // Variables pour les animations et le suivi de l'état
+        let isJumping = false;
+        let isSwinging = false;
+        let wasOnTrampoline = false;
+        let wasOnSwing = false;
+        let animationTimer = 0;
+        const jumpHeight = 2.5;
+        const jumpSpeed = 5;
+        const swingArc = 3;
+        const swingSpeed = 2;
+
+        let assets = {
+            kitten: null,
+            trampoline: null,
+            swing: null,
+            tree: null,
+            bush: null,
+            cat1: null,
+            cat2: null,
+        };
+
+        const initialCameraPosition = { x: 0, y: 10, z: 20 };
+        const BOUNDARY = 45;
+
+        function showScreen(screenToShow, delay = 0) {
+            [splashScreen, initialLoadingScreen, mainScreen, loadingScreen, parkScreen, statsScreen, creditsScreen].forEach(screen => {
+                screen.classList.remove('opacity-100');
+                screen.classList.add('opacity-0', 'hidden');
+            });
+            setTimeout(() => {
+                screenToShow.classList.remove('hidden');
+                if (screenToShow.id === 'initial-loading-screen' || screenToShow.id === 'splash-screen') {
+                    screenToShow.classList.remove('flex-col');
+                    screenToShow.classList.add('flex-col');
+                }
+                setTimeout(() => {
+                    screenToShow.classList.remove('opacity-0');
+                    screenToShow.classList.add('opacity-100');
+                }, 10);
+            }, delay);
+        }
+        
+        // Afficher l'écran de démarrage puis passer au chargement initial
+        window.onload = () => {
+            showScreen(splashScreen);
+            setTimeout(() => {
+                showScreen(initialLoadingScreen);
+                loadAssets();
+            }, 3000); // 3 secondes pour l'écran de démarrage
+        };
+
+        async function generateImage(prompt) {
+            const payload = {
+                contents: [{
+                    parts: [{ text: prompt }]
+                }],
+                generationConfig: {
+                    responseModalities: ['TEXT', 'IMAGE']
+                },
+            };
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${apiKey}`;
+            
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                const base64Data = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                
+                if (base64Data) {
+                    const imageUrl = `data:image/png;base64,${base64Data}`;
+                    return imageUrl;
+                } else {
+                    throw new Error('Image data not found in response');
+                }
+            } catch (error) {
+                console.error("Failed to generate image:", error);
+                return null;
+            }
+        }
+
+        async function loadAssets() {
+            const assetPrompts = {
+                kitten: "A cute cartoon kitten, full body, simple background, vibrant colors, drawing style.",
+                trampoline: "A simple cartoon trampoline, side view, on a transparent background.",
+                swing: "A simple cartoon swing set, side view, on a transparent background.",
+                tree: "A simple cartoon tree with a brown trunk and green foliage, on a transparent background.",
+                bush: "A simple cartoon bush, round and green, on a transparent background.",
+                cat1: "A very cute simple cartoon cat, playful and blue, on a transparent background.",
+                cat2: "A very cute simple cartoon cat, mischievous and green, on a transparent background.",
+            };
+
+            const assetPromises = {};
+            for (const key in assetPrompts) {
+                assetPromises[key] = generateImage(assetPrompts[key]);
+            }
+            
+            const totalAssets = Object.keys(assetPromises).length;
+            let loadedAssets = 0;
+            const assetURLs = {};
+
+            for (const key in assetPromises) {
+                assetURLs[key] = await assetPromises[key];
+                loadedAssets++;
+                const progress = Math.floor((loadedAssets / totalAssets) * 100);
+                progressFill.style.width = `${progress}%`;
+                progressText.textContent = `${progress}%`;
+            }
+
+            // Charger toutes les textures en utilisant un seul TextureLoader
+            const textureLoader = new THREE.TextureLoader();
+            const texturePromises = {};
+            for (const key in assetURLs) {
+                if (assetURLs[key]) {
+                    texturePromises[key] = new Promise((resolve, reject) => {
+                        textureLoader.load(assetURLs[key], resolve, undefined, reject);
+                    });
+                }
+            }
+
+            try {
+                const textureResults = await Promise.all(Object.values(texturePromises));
+                let textureIndex = 0;
+                for (const key in texturePromises) {
+                    assets[key] = textureResults[textureIndex++];
+                }
+            } catch (error) {
+                console.error("Failed to load textures:", error);
+            }
+            
+            if (assets.kitten) {
+                catImage.src = assetURLs.kitten;
+            } else {
+                catImage.src = 'https://placehold.co/200x200/ffc0cb/ffffff?text=Chaton+Mignon+Cartoon'; // Fallback
+            }
+        
+            setTimeout(() => {
+                showScreen(mainScreen);
+            }, 500);
+        }
+        
+        function initPark() {
+            // Scène
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color('#aed581');
+
+            // Caméra
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            // Rendu
+            renderer = new THREE.WebGLRenderer({ canvas: threeCanvas, antialias: true, alpha: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            onWindowResize();
+
+            // Éclairage
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
+            directionalLight.position.set(10, 20, 10);
+            scene.add(directionalLight);
+            
+            // Sol
+            const groundGeometry = new THREE.PlaneGeometry(100, 100);
+            const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x8b4513 });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            scene.add(ground);
+            
+            // Créer un groupe pour le joueur et la caméra (le "pivot")
+            playerGroup = new THREE.Group();
+            scene.add(playerGroup);
+
+            // Joueur
+            const playerGeometry = new THREE.PlaneGeometry(2, 2);
+            playerGeometry.rotateX(-Math.PI / 2); 
+            const playerMaterial = new THREE.MeshBasicMaterial({ map: assets.kitten, transparent: true, side: THREE.DoubleSide });
+            player = new THREE.Mesh(playerGeometry, playerMaterial);
+            player.position.y = 1;
+            playerGroup.add(player);
+            
+            // Ajouter la caméra au groupe
+            playerGroup.add(camera);
+            camera.position.set(0, initialCameraPosition.y, initialCameraPosition.z);
+            camera.lookAt(player.position);
+            
+            // Ajouter les objets de collection avec des textures
+            addCollectible(assets.swing, 0, 0, -10, 10, 10, 'swing');
+            addCollectible(assets.trampoline, 15, 0, 5, 8, 8, 'trampoline');
+            addCollectible(assets.tree, -10, 0, -5, 12, 12, 'tree');
+            addCollectible(assets.bush, 5, 0, 10, 5, 5, 'bush');
+            addCollectible(assets.cat1, 2, 0, -8, 2, 2, 'cat1');
+            addCollectible(assets.cat2, -8, 0, 15, 2, 2, 'cat2');
+            
+            // Configurer les événements pour le mouvement
+            threeCanvas.addEventListener('pointerdown', onPointerDown);
+            threeCanvas.addEventListener('pointerup', onPointerUp);
+            threeCanvas.addEventListener('pointermove', onPointerMove);
+
+            // Contrôles du joystick
+            let joystickActive = false;
+            let joystickCenter = { x: 0, y: 0 };
+            joystick.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                joystickActive = true;
+                const rect = joystick.getBoundingClientRect();
+                joystickCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            });
+            joystick.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                if (joystickActive) {
+                    const touchX = e.touches[0].clientX;
+                    const touchY = e.touches[0].clientY;
+                    const deltaX = touchX - joystickCenter.x;
+                    const deltaY = touchY - joystickCenter.y;
+                    const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+                    const maxDistance = 40;
+                    
+                    if (distance > maxDistance) {
+                        joystickVector.set(deltaX, deltaY).normalize().multiplyScalar(maxDistance);
+                    } else {
+                        joystickVector.set(deltaX, deltaY);
+                    }
+                    joystickBall.style.transform = `translate(${joystickVector.x}px, ${joystickVector.y}px)`;
+                }
+            });
+            joystick.addEventListener('touchend', () => {
+                joystickActive = false;
+                joystickVector.set(0, 0);
+                joystickBall.style.transform = 'translate(0, 0)';
+            });
+            
+            animate();
+        }
+
+        function addCollectible(texture, x, y, z, width, height, id) {
+            if (!texture) return;
+            const geometry = new THREE.PlaneGeometry(width, height);
+            const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.set(x, y + height / 2, z);
+            mesh.userData = { id: id };
+            scene.add(mesh);
+            collectibles.push(mesh);
+        }
+
+        function onPointerDown(event) {
+            // Vérifier si le clic n'est pas sur le joystick
+            const targetElement = event.target;
+            if (targetElement !== joystickBall && targetElement !== joystick) {
+                isRotating = true;
+                previousMousePosition.x = event.clientX;
+                previousMousePosition.y = event.clientY;
+            }
+        }
+
+        function onPointerUp(event) {
+            isRotating = false;
+        }
+
+        function onPointerMove(event) {
+            if (!isRotating) return;
+            const deltaX = event.clientX - previousMousePosition.x;
+
+            const rotationAngleX = deltaX * 0.005;
+            
+            // Tourner le groupe entier (caméra et joueur)
+            playerGroup.rotation.y += rotationAngleX;
+
+            previousMousePosition.x = event.clientX;
+            previousMousePosition.y = event.clientY;
+        }
+
+        function update(deltaTime) {
+            playTimer += deltaTime;
+            stats.tempsJeu = playTimer;
+
+            let applyMovement = true;
+
+            const playerBox = new THREE.Box3().setFromObject(playerGroup);
+            let onTrampoline = false;
+            let onSwing = false;
+
+            collectibles.forEach(item => {
+                const itemBox = new THREE.Box3().setFromObject(item);
+                if (playerBox.intersectsBox(itemBox)) {
+                    switch (item.userData.id) {
+                        case 'trampoline':
+                            onTrampoline = true;
+                            if (!wasOnTrampoline) {
+                                showMessage('Wouhou, tu sautes !');
+                                stats.sauts++;
+                                stats.interactions++;
+                            }
+                            break;
+                        case 'swing':
+                            onSwing = true;
+                            if (!wasOnSwing) {
+                                showMessage('Tu fais de la balançoire !');
+                                stats.interactions++;
+                            }
+                            break;
+                        case 'cat1':
+                        case 'cat2':
+                            showMessage('Bonjour, petit chat !');
+                            break;
+                    }
+                }
+            });
+
+            // Mettre à jour les indicateurs d'état
+            wasOnTrampoline = onTrampoline;
+            wasOnSwing = onSwing;
+
+            // Afficher/masquer les boutons d'arrêt
+            if (isJumping) {
+                stopTrampolineButton.classList.remove('hidden');
+            } else {
+                stopTrampolineButton.classList.add('hidden');
+            }
+            if (isSwinging) {
+                stopSwingButton.classList.remove('hidden');
+            } else {
+                stopSwingButton.classList.add('hidden');
+            }
+
+            // Démarrer les animations si l'on est dans la zone
+            if (onTrampoline && !isJumping) {
+                isJumping = true;
+            }
+            if (onSwing && !isSwinging) {
+                isSwinging = true;
+            }
+
+            // Appliquer les animations
+            animationTimer += deltaTime;
+            if (isJumping) {
+                // Animation de saut
+                player.position.y = 1 + Math.abs(Math.sin(animationTimer * jumpSpeed)) * jumpHeight;
+                applyMovement = false; // Ne pas se déplacer pendant qu'on saute
+            } else {
+                player.position.y = 1; // Retour à la hauteur normale
+            }
+
+            if (isSwinging) {
+                // Animation de balancement
+                const swingObject = collectibles.find(c => c.userData.id === 'swing');
+                if (swingObject) {
+                    const newX = swingObject.position.x + Math.sin(animationTimer * swingSpeed) * swingArc;
+                    playerGroup.position.x = newX;
+                    playerGroup.position.z = swingObject.position.z;
+                    applyMovement = false; // Ne pas se déplacer pendant qu'on se balance
+                }
+            } else {
+                player.rotation.y = 0; // Retour à la rotation normale
+            }
+            
+            // Appliquer le mouvement si aucune animation ne se déroule
+            if (applyMovement) {
+                const joystickMagnitude = joystickVector.length();
+                if (joystickMagnitude > 0.1) {
+                    const angle = Math.atan2(joystickVector.x, joystickVector.y);
+                    const newPlayerRotation = playerGroup.rotation.y + angle;
+                    player.rotation.y = angle;
+
+                    const forwardVector = new THREE.Vector3(0, 0, -1).applyQuaternion(playerGroup.quaternion);
+                    
+                    const moveVector = new THREE.Vector3().copy(forwardVector).multiplyScalar(playerSpeed * joystickMagnitude * deltaTime);
+
+                    const newPosition = playerGroup.position.clone().add(moveVector);
+
+                    // Vérifier si le nouveau mouvement franchit la limite
+                    if (Math.abs(newPosition.x) > BOUNDARY || Math.abs(newPosition.z) > BOUNDARY) {
+                        showMessage("Tu ne peux pas aller plus loin !");
+                    } else {
+                        playerGroup.position.copy(newPosition);
+                    }
+                }
+            }
+        }
+
+        function animate(timestamp) {
+            const deltaTime = (timestamp - lastTimestamp) / 1000 || 0;
+            lastTimestamp = timestamp;
+
+            if (parkScreen.classList.contains('opacity-100')) {
+                update(deltaTime);
+                renderer.render(scene, camera);
+            }
+            requestAnimationFrame(animate);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        window.addEventListener('resize', onWindowResize, false);
+
+        function showMessage(text) {
+            messageBox.textContent = text;
+            messageBox.classList.remove('hidden');
+            setTimeout(() => {
+                messageBox.classList.add('hidden');
+            }, 2000);
+        }
+        
+        // Événements des boutons
+        goOutButton.addEventListener('click', () => {
+            showScreen(loadingScreen);
+            setTimeout(() => {
+                showScreen(parkScreen);
+                initPark();
+                playTimer = 0; // Réinitialiser le timer
+            }, 2000);
+        });
+
+        homeButton3d.addEventListener('click', () => {
+            showScreen(mainScreen);
+            lastTimestamp = 0;
+            isJumping = false;
+            isSwinging = false;
+            wasOnTrampoline = false;
+            wasOnSwing = false;
+        });
+
+        statsButton.addEventListener('click', () => {
+            const statsList = document.getElementById('stats-list');
+            statsList.innerHTML = `
+                <li>Temps de jeu : ${stats.tempsJeu.toFixed(1)}s</li>
+                <li>Nombre d'interactions : ${stats.interactions}</li>
+                <li>Nombre de sauts : ${stats.sauts}</li>
+            `;
+            showScreen(statsScreen);
+        });
+
+        statsReturnButton.addEventListener('click', () => {
+            showScreen(mainScreen);
+        });
+        
+        creditsButton.addEventListener('click', () => {
+            showScreen(creditsScreen);
+        });
+
+        creditsReturnButton.addEventListener('click', () => {
+            showScreen(mainScreen);
+        });
+
+        // Nouveaux événements pour les boutons d'arrêt
+        stopTrampolineButton.addEventListener('click', () => {
+            isJumping = false;
+        });
+
+        stopSwingButton.addEventListener('click', () => {
+            isSwinging = false;
+        });
+
+        // Nouveaux événements pour les contrôles de caméra
+        zoomInButton.addEventListener('click', () => {
+            if (camera.position.z > 5) {
+                camera.position.z -= 2;
+                camera.position.y -= 0.5;
+            }
+        });
+
+        zoomOutButton.addEventListener('click', () => {
+            if (camera.position.z < 40) {
+                camera.position.z += 2;
+                camera.position.y += 0.5;
+            }
+        });
+
+        resetCameraButton.addEventListener('click', () => {
+            camera.position.set(initialCameraPosition.x, initialCameraPosition.y, initialCameraPosition.z);
+            camera.lookAt(player.position);
+        });
+    </script>
+</body>
+</html>
+
+
